@@ -3,55 +3,101 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\StoreDistrictRequest;
-use App\Http\Requests\UpdateDistrictRequest;
-use App\Http\Resources\DistrictResource;
 use App\Models\City;
 use App\Models\District;
+use Illuminate\Http\Request;
 
 class DistrictController extends Controller
 {
     public function index()
     {
-        $districts = District::orderBy('code')->paginate(10);
-
-        return DistrictResource::collection($districts);
+        return response()->json([
+            'data' => District::all(),
+        ], 200);
     }
 
-    public function byCity(City $city)
+    public function indexByCity(City $city)
     {
-        $districts = $city->districts()->orderBy('code')->paginate(10);
-
-        return DistrictResource::collection($districts);
+        return response()->json([
+            'data' => $city->districts,
+        ], 200);
     }
 
-    public function store(StoreDistrictRequest $request)
+    public function show($id)
     {
-        $district = District::create($request->validated());
+        $district = District::find($id);
 
-        return (new DistrictResource($district))
-            ->response()
-            ->setStatusCode(201);
+        if (!$district) {
+            return response()->json(['message' => 'Data not found.'], 404);
+        }
+
+        return response()->json(['data' => $district], 200);
     }
 
-    public function show(District $district)
+    public function store(Request $request)
     {
-        $district->load('city');
+        $validated = $request->validate([
+            'city_id' => 'required|exists:cities,id',
+            'code' => 'required|string|max:15|unique:districts,code',
+            'name' => 'required|string|max:255',
+        ]);
 
-        return new DistrictResource($district);
+        $district = District::create($validated);
+
+        return response()->json(['data' => $district], 201);
     }
 
-    public function update(UpdateDistrictRequest $request, District $district)
+    public function update(Request $request, $id)
     {
-        $district->update($request->validated());
+        $district = District::find($id);
 
-        return new DistrictResource($district);
+        if (!$district) {
+            return response()->json(['message' => 'Data not found.'], 404);
+        }
+
+        $validated = $request->validate([
+            'city_id' => 'sometimes|required|exists:cities,id',
+            'code' => 'sometimes|required|string|max:15|unique:districts,code,' . $district->id,
+            'name' => 'sometimes|required|string|max:255',
+        ]);
+
+        $district->update($validated);
+
+        return response()->json(['data' => $district], 200);
     }
 
-    public function destroy(District $district)
+    public function destroy($id)
     {
+        $district = District::find($id);
+
+        if (!$district) {
+            return response()->json(['message' => 'Data not found.'], 404);
+        }
+
         $district->delete();
 
         return response()->noContent();
+    }
+
+    public function restore(int $id)
+    {
+        $district = District::onlyTrashed()->find($id);
+
+        if (!$district) {
+            return response()->json(['message' => 'Data not found.'], 404);
+        }
+
+        $city = City::withTrashed()->find($district->city_id);
+        if (!$city || $city->trashed()) {
+            return response()->json([
+                'message' => 'City is deleted.'
+            ], 409);
+        }
+
+        $district->restore();
+
+        return response()->json([
+            'data' => $district,
+        ], 200);
     }
 }
